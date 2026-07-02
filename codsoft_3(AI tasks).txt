@@ -1,0 +1,77 @@
+import os
+import sys
+import torch
+from PIL import Image
+from transformers import VisionEncoderDecoderModel, ViTImageProcessor, AutoTokenizer
+
+class ImageCaptioningAI:
+    """Manages Vision Transformer encoders and Text-based language decoders."""
+    
+    def __init__(self):
+        print("🤖 Loading pre-trained Vision-Encoder-Decoder layers...")
+        # Using a model pre-trained on the Microsoft COCO dataset
+        # Encoder: ViT (Vision Transformer) extracts structural image patches
+        # Decoder: GPT-2 manages natural language autoregressive token generation
+        self.model_name = "nlpconnect/vit-gpt2-image-captioning"
+        
+        # Detect if a hardware CUDA GPU acceleration wrapper is active
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        print(f"🖥️ Computing Hardware allocation targeted to: [{self.device.upper()}]")
+        
+        # Initialize pipeline tokenizer, feature processors, and weights matrices
+        self.processor = ViTImageProcessor.from_pretrained(self.model_name)
+        self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
+        self.model = VisionEncoderDecoderModel.from_pretrained(self.model_name).to(self.device)
+        
+    def generate_image_caption(self, file_path, max_token_length=16, beam_search_width=4):
+        """Processes an image file matrix to yield a descriptive natural language string."""
+        if not os.path.exists(file_path):
+            raise FileNotFoundError(f"❌ Missing Image Asset: '{file_path}' cannot be loaded.")
+            
+        # 1. Load image and ensure it compiles to standard RGB channels formatting
+        raw_image = Image.open(file_path)
+        if raw_image.mode != "RGB":
+            raw_image = raw_image.convert(mode="RGB")
+            
+        # 2. Computer Vision Preprocessing: Resize, crop, and normalize pixel array values
+        pixel_values_tensor = self.processor(images=raw_image, return_tensors="pt").pixel_values
+        pixel_values_tensor = pixel_values_tensor.to(self.device)
+        
+        # 3. Text Generation Engine Subsystem (Autoregressive Search)
+        # Using Beam Search configuration options to evaluate multi-token tracking pathways
+        print("🧠 Neural network processing feature vectors and mapping word tokens...")
+        with torch.no_grad(): # Disable gradient calculations to maximize processing speed
+            output_tokens = self.model.generate(
+                pixel_values_tensor,
+                max_length=max_token_length,
+                num_beams=beam_search_width,
+                eos_token_id=self.tokenizer.eos_token_id
+            )
+            
+        # 4. Decode the output numeric indices back into clean natural text strings
+        clean_caption = self.tokenizer.decode(output_tokens[0], skip_special_tokens=True)
+        return clean_caption.strip()
+
+if __name__ == "__main__":
+    # Change this string path to point to an image file on your desktop machine
+    target_image_file = "sample_scene.jpg"
+    
+    # Quick creation helper of a dummy image file if the user runs the script blank
+    if not os.path.exists(target_image_file):
+        print(f"💡 Visual asset '{target_image_file}' not found. Generating a mock pixel canvas for testing...")
+        mock_canvas = Image.new("RGB", (300, 300), color=(37, 99, 235))
+        mock_canvas.save(target_image_file)
+        
+    try:
+        captioning_engine = ImageCaptioningAI()
+        generated_result = captioning_engine.generate_image_caption(target_image_file)
+        
+        print("\n" + "=" * 55)
+        print("🏆 IMAGE CAPTION GENERATED SUCCESSFULLY:")
+        print("=" * 55)
+        print(f" 📝 Caption Output : {generated_result}")
+        print("=" * 55)
+        
+    except Exception as pipeline_error:
+        print(f"\nExecution Pipeline Halted: {pipeline_error}")
+        sys.exit(1)
